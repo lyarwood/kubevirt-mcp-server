@@ -495,6 +495,56 @@ var _ = Describe("MCP Server Stdio Functional Tests", func() {
 			}, testTimeout, pollInterval).Should(BeTrue(), "VM should be running after restart")
 		})
 
+		It("should reset the test VM via MCP server", func() {
+			By("Starting and initializing MCP server")
+			var err error
+			mcpServer, err = StartMCPServer()
+			Expect(err).NotTo(HaveOccurred())
+
+			// Initialize first
+			initRequest := MCPRequest{
+				JSONRPC: "2.0",
+				Method:  "initialize",
+				Params: map[string]interface{}{
+					"capabilities": map[string]interface{}{},
+					"clientInfo": map[string]interface{}{
+						"name":    "test-client",
+						"version": "1.0.0",
+					},
+				},
+				ID: 1,
+			}
+			_, err = mcpServer.SendRequest(initRequest)
+			Expect(err).NotTo(HaveOccurred())
+
+			By("Restarting VM through MCP server")
+			resetVMRequest := MCPRequest{
+				JSONRPC: "2.0",
+				Method:  "tools/call",
+				Params: map[string]interface{}{
+					"name": "reset_vm",
+					"arguments": map[string]interface{}{
+						"namespace": testNamespace,
+						"name":      testVM.Name,
+					},
+				},
+				ID: 2,
+			}
+
+			response, err := mcpServer.SendRequest(resetVMRequest)
+			Expect(err).NotTo(HaveOccurred(), "Should receive reset_vm response")
+			Expect(response.Error).To(BeNil(), "reset_vm should not return error")
+
+			// Verify the VM is running after reset
+			Eventually(func() bool {
+				vm, err := virtClient.VirtualMachine(testNamespace).Get(context.Background(), testVM.Name, metav1.GetOptions{})
+				if err != nil {
+					return false
+				}
+				return vm.Spec.RunStrategy != nil && *vm.Spec.RunStrategy == kubevirtv1.RunStrategyAlways
+			}, testTimeout, pollInterval).Should(BeTrue(), "VM should be running after reset")
+		})
+
 		It("should get VM instancetype via MCP server", func() {
 			By("Starting and initializing MCP server")
 			var err error
@@ -1238,7 +1288,7 @@ var _ = Describe("MCP Server Stdio Functional Tests", func() {
 				JSONRPC: "2.0",
 				Method:  "tools/call",
 				Params: map[string]interface{}{
-					"name":      "list_vms",
+					"name": "list_vms",
 					"arguments": map[string]interface{}{
 						// Missing namespace argument
 					},
